@@ -1,23 +1,23 @@
 ---
 name: new-pi-durable-agent
-description: Bootstrap an always-on, long-running agent from will-wright-eng/pi-durable-template. Takes a path to a specification markdown file, or no argument to define the specification through a question/answer session. Use when starting a pi-durable agent, writing or reviewing an agent's SPECIFICATION.md, or scaffolding a tightly scoped backend agent in a fresh repo.
-argument-hint: "[<path-to-specification.md>]"
+description: Scaffold an always-on, long-running agent from will-wright-eng/pi-durable-template, starting from a settled SPECIFICATION.md. The specification must already exist - this skill builds from it and does not write or review one. Takes an optional path to the specification file, defaults to SPECIFICATION.md in the repo root, and stops if none is found or it cannot be built. Use when scaffolding or bootstrapping a pi-durable agent from a finished specification, or shaping pi-durable-template to an agent's SPECIFICATION.md in a fresh repo.
+argument-hint: "[<path-to-settled-specification.md>]"
 ---
 
 # New pi-durable agent
 
-Turn a fresh repo into a running, tightly scoped, always-on agent built on pi-durable-template.
+Turn a fresh repo and a settled specification into a running, tightly scoped, always-on agent built on pi-durable-template.
 
-The work has three phases, in this order: settle the specification, pull in the template, shape the template to the specification. Do not scaffold before the specification is settled. The specification is where scope gets decided, and scope that is still loose when code exists tends to stay loose.
+The work has three phases, in this order: check that the specification can be built, pull in the template, shape the template to the specification.
+
+This skill scaffolds; it does not write, review or improve specifications. The document's content is treated as already decided by its owner. The only question asked of it is whether the scaffold can be built from it.
 
 ## How it is invoked
 
-- **With a path to a specification file.** The user has already written the document. Read it, evaluate it, and build from it.
-- **With no argument.** Run a question/answer session in which the user defines the specification, then write it.
+- **With a path to a specification file.** Build from that file. If it is not `SPECIFICATION.md` in the root of the repo being built, which is the current directory, copy it there and leave the original alone. If the root already holds a different `SPECIFICATION.md`, ask before overwriting it.
+- **With no argument.** Build from `SPECIFICATION.md` in the repo root.
 
-Either way the result of phase 1 is a settled `SPECIFICATION.md` in the root of the repo being built, which is the current directory. A file given by path that lives elsewhere or has another name is copied there; the original is left alone.
-
-If there is no argument but the repo root already holds a `SPECIFICATION.md`, say so and ask whether to build from it or start a new one. Do not overwrite it unasked.
+If no specification is found, at the given path or in the repo root, stop and say so. Tell the user that the specification has to be written first and that nothing has been scaffolded. Do not draft one, and do not ask the questions that would produce one.
 
 ## What "always on" means here
 
@@ -26,93 +26,65 @@ These agents are not run once and discarded. Each one is installed as a service 
 Two consequences shape everything below:
 
 - **No single run matters much; the sequence does.** The agent must survive being killed at any moment and must get better informed over time. That is why memory documents and the run journal are first-class, and the transcript is disposable.
-- **Nobody is watching.** Limits have to be enforced by the scaffold in code, and the conditions for stopping and asking a human have to be concrete, because there is no one to notice a slow drift.
+- **Nobody is watching.** Limits have to be enforced by the scaffold in code, because there is no one to notice a slow drift.
 
-## What the specification is
+## How the specification is used
 
-`SPECIFICATION.md` is a plain markdown document that defines the agent. The user defines it; this skill helps them write it and questions it, but its content is their decision.
+`SPECIFICATION.md` is a plain markdown document that defines the agent. It is loaded, whole, as the agent's instructions on every wake. There is no separate configuration file and no hand-written prompt.
 
-It does two jobs at once:
+The limits the document states (tools, budget, trigger, output, done check, memory documents) are repeated as values in `src/agent.ts`, which is where the scaffold enforces them. The two must agree, and are always changed together.
 
-- It is the scope of the agent, for the humans who own it.
-- It is loaded as the agent's instructions on every wake. Write it to be read by the agent: plain statements of the situation, addressed to it where it gives direction.
-
-There is no separate configuration file and no hand-written prompt. The limits the document states (tools, budget, trigger, output, done check, memory documents) are repeated as values in `src/agent.ts`, which is where the scaffold enforces them. The two must agree, and are always changed together.
-
-On each wake the scaffold adds a short briefing after the specification: the wake number, the current text of every memory document, the tasks for this wake, the one output and the done check. The specification does not need to repeat those mechanics.
+On each wake the scaffold adds a short briefing after the specification: the wake number, the current text of every memory document, the tasks for this wake, the one output and the done check.
 
 ## What this skill assumes
 
 - Template repo: `https://github.com/will-wright-eng/pi-durable-template`
 - Fixed stack, inherited from the template and not up for discussion here: pi-durable (TypeScript, run with Bun), Cloudflare AI Gateway as the model provider, SQLite storage, launchd on macOS or systemd on Linux, POSIX-only agent code.
-- The template is the source of truth. `docs/SPECIFICATION.example.md` shows the sections and the tone, `src/definition.ts` holds the types and limits the scaffold enforces, `README.md` and `AGENTS.md` explain the layout and the design decisions, and `make help` lists the commands. Where this skill and the template disagree, follow the template and tell the user what differed.
+- The template is the source of truth. `src/definition.ts` holds the required section headings (`SPECIFICATION_SECTIONS`), the `AgentDefinition` type and the limits the scaffold enforces; `docs/SPECIFICATION.example.md` shows what a specification looks like; `README.md` and `AGENTS.md` explain the layout and the design decisions; `make help` lists the commands. Where this skill and the template disagree, follow the template and tell the user what differed.
 
 The template does not ship a `SPECIFICATION.md` of its own. The one in the repo root is always this agent's.
 
-If the template repo cannot be reached, or has no `docs/SPECIFICATION.example.md`, `src/agent.ts` or `Makefile`, stop and tell the user what is missing. Do not reconstruct the template from this skill's description; a guessed scaffold would look right and behave differently.
+Fetch the template before anything else, into a temporary directory outside the repo, and note the commit you fetched. If the template repo cannot be reached, or has no `src/definition.ts`, `src/agent.ts`, `docs/SPECIFICATION.example.md` or `Makefile`, stop and tell the user what is missing. Do not reconstruct the template from this skill's description; a guessed scaffold would look right and behave differently.
 
-If the user asks to change the fixed stack (another model provider, Postgres, a browser, a remote sandbox), say that this is outside what the template supports and ask whether they want to proceed anyway as a deliberate departure. Do not quietly accommodate it.
+If the specification calls for something outside the fixed stack (another model provider, Postgres, a browser, a remote sandbox), say that this is outside what the template supports and ask whether to proceed anyway as a deliberate departure. Do not quietly accommodate it.
 
-## Phase 1: the specification
+## Phase 1: check that the specification can be built
 
-Fetch the template's `docs/SPECIFICATION.example.md` first, in both modes, so the questions and the evaluation match the sections the scaffold expects.
+Read the specification and the template's `src/definition.ts` side by side. The check has two parts, and nothing else is checked.
 
-The document has one `##` section for each of these, with exactly these headings, and the template's `check` command fails if any is missing:
+**Every required section is present.** The document needs one `##` section for each name in `SPECIFICATION_SECTIONS`. The template's `check` command fails if any is missing.
 
-| Section | What to get | The constraint |
+**Every value `AgentDefinition` needs can be read from the document.** Each section drives a field of the definition or a behaviour of the scaffold:
+
+| Section | What it drives | What must be readable from it |
 | --- | --- | --- |
-| Name | short name | lowercase letters, digits and dashes; one agent, one name |
-| Job | what it does, ongoing | one sentence, one verb, no "and" |
-| Non-goals | what it will not do | at least two, drawn from things the user might later be tempted to add |
-| Trigger | what wakes it, and how often | exactly one: a timer with an interval, a file drop at a path, or the task queue |
-| Workspace | where it works | one directory or repo; tools cannot touch anything outside it |
-| Output | what it produces | exactly one: a file at a path, a commit on a branch, or a draft PR on a branch |
-| Tools | what it may call | a list of at most 6, each with a one-line purpose; no general shell tool |
-| Done check | how one wake's success is decided | a shell command, run in the workspace, whose exit code answers it; not a judgment |
-| Budget | limit per wake | tokens, wall time and steps, all three |
-| Memory | what carries between wakes | at least one named document, each with a one-line purpose and a rule for what gets dropped |
-| Escalation | when it stops and asks | concrete conditions |
+| Name | `name`; also names the installed service | one name of lowercase letters, digits and dashes |
+| Job | instructions only; `standingTask` when the agent has work on every wake | nothing further |
+| Non-goals | instructions only | nothing further |
+| Trigger | `trigger`, and the service unit generated from it | one of `timer` with an interval in whole seconds, `file_drop` with a path that is absolute or inside the workspace, or `queue` |
+| Workspace | `AGENT_WORKSPACE` in `.agent/env`; the guard keeps every tool inside it | one directory; its absolute path can be supplied in phase 2 |
+| Output | `output` | one of `file` with a path, `commit` with a branch, or `draft_pr` with a branch |
+| Tools | `tools`, the allowlist the guard enforces | at most 6 tools with unique names, each described well enough to implement or matching pi-durable's built-in `read`, `write` or `edit` |
+| Done check | `doneCheck`, run with `sh -c` in the workspace after each wake | a shell command whose exit code decides success |
+| Budget | `budget` | three positive whole numbers: `tokens`, `wallSeconds`, `steps` |
+| Memory | `memory` | at least one document name of lowercase letters, digits and dashes |
+| Escalation | instructions only; the agent acts on it through the built-in `escalate` tool | nothing further |
 
-Two tools, `remember` and `escalate`, are built in. They do not count toward the 6 and those names cannot be reused. `remember` replaces a memory document with its full new text, so a document shrinks only if the specification tells the agent what to leave out.
+Two tools, `remember` and `escalate`, are built in. They do not count toward the 6, and the specification's tools cannot reuse those names.
 
-### No argument: the question/answer session
+A value given in other units is readable: "once an hour" is `everySeconds: 3600`, "10 minutes of wall time" is `wallSeconds: 600`. A value that would have to be invented is not: a budget with no step count, a done check described only in words, an output with no path or branch.
 
-Start by asking the user for the job in one sentence, and work outward from there through every section in the table.
+A value that `check` rejects is unbuildable in the same way as a missing one: more than 6 tools, a tool named `remember` or `escalate`, an empty done check, no memory document, a name or memory document name with other characters. So is a tool that runs arbitrary shell commands, which the template's design rules out and the scaffold will not be given.
 
-Ask one question at a time and wait for the answer. Propose a concrete answer whenever you can infer one, so the user is confirming or correcting instead of writing from scratch. When an answer breaks a constraint, say so then and settle it before moving on, so the evaluation at the end holds no surprises.
+Do not judge the document beyond this. Whether the job is well chosen, the non-goals sufficient, the memory rules sound or the escalation conditions sharp is its owner's decision and has already been made. Do not propose improvements to it and do not reword it.
 
-Because the agent is always on, also ask what a wake with nothing to do looks like. The right answer is nearly always "exit quickly and cheaply"; an agent that invents work when idle is the most common way these go wrong.
+### Report and stop, or go on
 
-When every section is answered, show the user the full document, in their words, and write `SPECIFICATION.md` only when they confirm it. Then evaluate it as below.
+If anything is missing or unbuildable, list every item, each with the section it belongs to and what the scaffold needs there, and stop. Nothing is scaffolded from a specification that fails this check.
 
-### With a path: read it
+The one exception is a gap the user fills on the spot. If they supply the missing value, show them the exact line you would add to `SPECIFICATION.md`, and record it there only when they agree. That is the only edit this skill makes to the document. When the specification was given by path, the edit goes into the copy in the repo root; tell the user the original now differs.
 
-Read the file. If it does not exist or is not a specification, say so and stop; do not fall back to the interview without asking. If sections are missing, ask for each one, one question at a time, as in the session above. Then evaluate.
-
-### Evaluate
-
-Judge the document against the constraints in the table. The template's `check` command only confirms that the sections exist; the common failures are about scope, and only reading finds them.
-
-Look for these in particular:
-
-- **Two jobs in one.** The job sentence contains "and", or the tools serve two unrelated purposes. Propose a split into two agents and ask which one to build now.
-- **A one-off dressed as an always-on agent.** If the job finishes once and never recurs, it is a script, not a long-running agent. Say so.
-- **A done check that needs judgment.** "The code is good" is not checkable. Push for a command: tests pass, a file exists, a diff is non-empty.
-- **Tool sprawl.** More than 6 tools, a tool with no link to the job, or a tool that amounts to a shell. Ask what breaks without it.
-- **Missing non-goals.** Their absence usually means the boundary has not been thought about.
-- **Memory that is really transcript.** "Remember everything it did" is not a memory document. Ask what the next wake must know to avoid repeating work or repeating a mistake.
-- **Memory that only grows.** A document added to on every wake, forever, will eventually crowd out the work. Each document needs a rule for what gets dropped or summarized.
-- **No budget, or a budget on one dimension only.** A continuously running agent without a cap fails expensively.
-- **Vague escalation.** "When stuck" is not a condition. "After two failed done checks on the same task" is.
-- **Prose the agent cannot act on.** The document is the agent's instructions. A section that only makes sense to someone who sat in the design conversation needs rewriting until it stands on its own.
-
-Report findings as a short list: what passes, what fails and why, and a proposed fix for each failure. Edit the document only after the user agrees, since it is their statement of intent.
-
-### The gate
-
-Proceed to phase 2 only when every section is present and every constraint holds. If the user wants to depart from a constraint, state the departure and its reason in the relevant section of `SPECIFICATION.md`, so it is visible later. One or two are fine. If a specification needs many, it is probably the wrong shape for this template, and it is more useful to say so than to scaffold it.
-
-Some limits cannot be departed from without changing the scaffold, because `check` rejects them: more than 6 tools, a missing section, an empty done check, no memory document. Say that plainly if the user asks for one.
+Go on to phase 2 only when both parts of the check pass.
 
 ## Phase 2: pull in the template
 
@@ -123,7 +95,7 @@ Copy the template's contents into the repo without its git history, so the new a
 Read the template's `README.md` and `AGENTS.md` before changing anything, then set the repo up with the Makefile:
 
 1. `make env` creates `.agent/` and `.agent/env` from `.env.example`. `.agent/` holds every artifact of the running agent (env file, database, inbox, lock, logs, backups) and is gitignored.
-2. Set `AGENT_WORKSPACE` in `.agent/env` to the absolute path of the workspace the specification names. Ask the user for the path if the document does not give one.
+2. Set `AGENT_WORKSPACE` in `.agent/env` to the absolute path of the workspace the specification names. Ask the user for the path if the document does not give one. The directory must exist, or `check` fails.
 3. `make setup` installs dependencies and runs `check`. It reports the example agent at this point; that is expected until phase 3.
 
 Use the Makefile targets and CLI commands as the template names them; `make help` lists them.
@@ -134,15 +106,15 @@ The template ships with one example agent, a changelog drafter, and everything s
 
 Change only:
 
-1. **`src/agent.ts`.** Replace the example definition with one that states the specification's values: name, trigger, output, tools, done check, budget and memory document names, in the shape `AgentDefinition` in `src/definition.ts` requires. Every value must match the document. If you need a value the document does not give, that is a gap in the specification: ask the user and update the document first.
+1. **`src/agent.ts`.** Replace the example definition with one that states the specification's values: name, trigger, output, tools, done check, budget and memory document names, in the shape `AgentDefinition` in `src/definition.ts` requires and as the table in phase 1 maps them. Every value must match the document. If you find you need a value the document does not give, that is a gap phase 1 missed: handle it as phase 1 does, and do not fill it in yourself.
 2. **Tools.** Register exactly the tools the specification lists. Use pi-durable's built-in `read`, `write` and `edit` where they fit. Implement any other tool small, with a test, and confirm the pi-durable API against the installed package's README and types, as `AGENTS.md` directs. A tool that takes a file path must take it in an argument named `path`, because that is the argument the guard checks against the workspace. Do not add a tool that runs arbitrary shell commands.
-3. **The idle path.** Give the agent a standing task only if the specification says it has work to do on every wake. Without one, a wake with an empty inbox ends as idle, which is the cheap exit most agents want.
-4. **The dry-run script.** Rewrite the scripted model responses in `src/agent.ts` so a dry run walks through this agent's tools, in the order a normal wake would use them, and ends by calling `remember`.
+3. **The idle path.** Set `standingTask` only if the specification says the agent has work to do on every wake. Without one, a wake with an empty inbox ends as `idle`, which is the cheap exit most agents want.
+4. **The dry-run script.** Rewrite `dryRun` in `src/agent.ts` so a dry run walks through this agent's tools, in the order a normal wake would use them, and ends by calling `remember`.
 5. **Tests.** Update the tests that depend on the example agent's file names or tools. Leave the tests of the runtime alone.
 6. **Environment.** Add to `.env.example` and `.agent/env` only the variables this agent's own tools need. Never write real secrets into a tracked file; tell the user which values to supply in `.agent/env`.
 7. **README.** Replace the template's description with a short one of this agent, keep the commands that still apply, and record the template commit you copied from, so later template fixes can be compared against a known starting point.
 
-Do not write a separate system prompt. If the agent needs to be told something, it belongs in `SPECIFICATION.md`, and the user agrees to the wording.
+Do not write a separate system prompt. `SPECIFICATION.md` is the agent's instructions; if the agent seems to need telling something the document does not say, tell the user and leave the wording to them.
 
 Keep agent code POSIX-only. macOS specifics belong in the service generator and nowhere else.
 
@@ -150,7 +122,7 @@ Keep agent code POSIX-only. macOS specifics belong in the service generator and 
 
 - `make check` passes: the definition is valid, the specification has every section, and `.agent/` and the environment are in place. It prints a note, not a problem, while the Cloudflare values are unset.
 - `make lint`, `make typecheck` and `make test` pass; the template's CI runs the same three on the new repo. The tests include the kill test: a wake killed mid-run is finished by the next one without redoing committed work.
-- `make dry-run` completes with outcome `done`. It scripts the model, stubs the tools, skips the done check and stores nothing, so it shows the wake cycle works and nothing more.
+- `make dry-run` completes with outcome `done`. It scripts the model, stubs the tools, skips the done check and stores nothing, so it shows the wake cycle works and nothing more. An agent without a standing task needs something in its inbox first, or the dry run ends as `idle`: queue one with `make submit TASK="..."`. A dry run does not consume it, so afterwards remove it from `.agent/inbox/` unless the user wants it as the first real task.
 - Read `SPECIFICATION.md` and `src/agent.ts` side by side one last time and confirm each stated limit matches.
 - If the user has filled in the Cloudflare values in `.agent/env`, offer one real wake with `make wake`, then show `make journal` and `make memory`. A second real wake that starts from what the first one remembered is the evidence that the agent is long-running in more than name. Each real wake costs money, so ask before running them.
 
@@ -160,7 +132,7 @@ The agent is not always on until its service is installed, so end by offering to
 
 Tell the user, briefly:
 
-- the specification as built, including any stated departures from the constraints
+- the specification as built: the values taken from it, any line added to it in phase 1, and, repeated as written, any departure from the template's limits or stack that the document itself records
 - what you changed from the template and what you left untouched
 - which checks ran and their results, and which did not run and why
 - whether the service is installed, and the exact commands to run one wake, submit a task, install and uninstall
