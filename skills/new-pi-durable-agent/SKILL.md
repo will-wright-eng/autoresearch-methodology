@@ -149,7 +149,7 @@ Keep agent code POSIX-only. macOS specifics belong in the service generator and 
 ## Verify before handing over
 
 - `make check` passes: the definition is valid, the specification has every section, and `.agent/` and the environment are in place. It prints a note, not a problem, while the Cloudflare values are unset.
-- `make typecheck` and `make test` pass. The tests include the kill test: a wake killed mid-run is finished by the next one without redoing committed work.
+- `make lint`, `make typecheck` and `make test` pass; the template's CI runs the same three on the new repo. The tests include the kill test: a wake killed mid-run is finished by the next one without redoing committed work.
 - `make dry-run` completes with outcome `done`. It scripts the model, stubs the tools, skips the done check and stores nothing, so it shows the wake cycle works and nothing more.
 - Read `SPECIFICATION.md` and `src/agent.ts` side by side one last time and confirm each stated limit matches.
 - If the user has filled in the Cloudflare values in `.agent/env`, offer one real wake with `make wake`, then show `make journal` and `make memory`. A second real wake that starts from what the first one remembered is the evidence that the agent is long-running in more than name. Each real wake costs money, so ask before running them.
