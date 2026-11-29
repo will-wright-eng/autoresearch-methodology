@@ -17,7 +17,7 @@ This skill scaffolds; it does not write, review or improve specifications. The d
 - **With a path to a specification file.** Build from that file. If it is not `SPECIFICATION.md` in the root of the repo being built, which is the current directory, copy it there and leave the original alone. If the root already holds a different `SPECIFICATION.md`, ask before overwriting it.
 - **With no argument.** Build from `SPECIFICATION.md` in the repo root.
 
-If no specification is found, at the given path or in the repo root, stop and say so. Tell the user that the specification has to be written first and that nothing has been scaffolded. Do not draft one, and do not ask the questions that would produce one.
+If no specification is found, at the given path or in the repo root, stop and say so. Tell the user that the specification has to be written first, that the `agent-specification` skill is the one that writes it, and that nothing has been scaffolded. Do not draft one, and do not ask the questions that would produce one.
 
 ## What "always on" means here
 
