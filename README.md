@@ -78,6 +78,14 @@ Self-contained skills covering the design-doc lifecycle: verify a design before 
 
 ![Trevin Chow's post quoting Steve Ruiz, the source prompt for state-machine-audit](docs/steve-ruiz.png)
 
+### Agent Scaffolding
+
+| Skill | Purpose |
+| --- | --- |
+| `new-pi-durable-agent` | Bootstrap an always-on, long-running agent in a fresh repo from [pi-durable-template](https://github.com/will-wright-eng/pi-durable-template) in three gated phases: settle the user's `SPECIFICATION.md` — the markdown document that scopes the agent and is loaded as its instructions on every wake (invoked with a path to an existing specification file, or alone to define one through a one-question-at-a-time session; either way it is evaluated for scope failures such as two jobs in one, judgment-based done checks, tool sprawl, and unbounded memory), copy in the template without its history, then shape only `src/agent.ts`, its tools, the dry-run script, tests, and environment to the specification. Verifies with the template's check, tests (including a kill test), and a dry-run wake, and installs the service only on an explicit yes. |
+
+`new-pi-durable-agent` fetches the template at runtime and treats it as the source of truth for specification sections and command names; it stops if the template is unreachable.
+
 ## Replicated Skills
 
 Copied verbatim from their source repos — replicating third-party skills (after reading them) reduces prompt-injection risk versus installing from a remote source that can change underneath you.
