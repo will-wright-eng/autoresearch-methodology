@@ -74,10 +74,10 @@ Skip this phase for one agent.
 | Job | what the system does for whoever asks | one sentence |
 | Non-goals | what the system as a whole will not do | at least two |
 | Arrangement | pipeline, orchestrator or blackboard | exactly one, with the reason the simpler one was not enough |
-| Agents | every agent, with its job and what it alone owns | no two agents own the same thing; every agent owns something |
-| Handoffs | every place work passes from one agent to another | each has a sender, a receiver, what is passed, and the check plain code makes on it before the receiver sees it |
-| Shared state | anything more than one agent reads or writes | for each item, who may write it and what a valid write looks like; "none" is an answer |
-| Limits | what bounds one request across all agents | a hop limit, one budget tracked in one place, and the fallback answer given when either runs out |
+| Agents | every agent, with its job and what it alone owns | no two agents own the same thing; every agent owns something; no agent's job can succeed only by undoing another's |
+| Handoffs | every place work passes from one agent to another | each has a sender, a receiver, what is passed, and the check plain code makes on it before the receiver sees it: its form, how old it may be, and whether it makes sense |
+| Shared state | anything more than one agent reads, writes or calls: a board, a queue, an API | for each item, who may write it, what a valid write looks like, and how often one agent may touch it; "none" is an answer |
+| Limits | what bounds one request across all agents | a hop limit, one budget tracked in one place and sized on the hardest real requests, and the fallback answer given when either runs out: short and safe, not half-finished work |
 | Escalation | when the system stops and asks a person | concrete conditions, including what happens at the hop limit |
 | Log | what is recorded | every message between agents, with enough to replay a failed request |
 
@@ -85,7 +85,7 @@ A request is one unit of work entering the system: one item in the queue, one ti
 
 Each arrangement adds requirements to Agents, Handoffs and Shared state. They are listed in [PATTERNS.md](PATTERNS.md); ask for them in this phase.
 
-The checks on handoffs, the limits and the log are guardrails, and a guardrail is plain code outside the agents. For each one, ask where that code will live. "The agent will check it" is not an answer, because the agent is the thing being checked.
+The checks on handoffs, the limits, the caps on shared state and the log are guardrails, and a guardrail is plain code outside the agents. For each one, ask where that code will live. "The agent will check it" is not an answer, because the agent is the thing being checked.
 
 ## Phase 3: each agent's specification
 
@@ -111,11 +111,12 @@ Ask what a run with nothing to do looks like. The right answer is nearly always 
 
 Several sections are no longer free choices. Derive them from the system document and have the user confirm them:
 
-- **Trigger** is the handoff the agent receives. The first agent's trigger is whatever starts a request.
+- **Trigger** is the handoff the agent receives. The first agent's trigger is whatever starts a request. A trigger that is a timer states its interval.
+- **Workspace** is the agent's alone to write. Its tools cannot change another agent's files, instructions or process. Whatever two agents both touch is shared state and is named in the system document.
 - **Output** is the handoff the agent makes, in the form its check expects.
 - **Non-goals** include the jobs of its neighbours, by name. Each agent's first temptation is to do the next agent's work.
 - **Budget** fits under the system's limit: the per-run budgets, multiplied through the hop limit, must not exceed it.
-- **Escalation** includes what the agent does when it receives work that has reached the hop limit, or work that failed its check.
+- **Escalation** includes what the agent does when it receives work that has reached the hop limit, or work that failed its check. It also includes finding its own work undone or changed by another agent: the agent stops and asks a person, and does not put the work back.
 - **Memory** is what this agent alone carries. Anything a second agent reads is shared state and belongs in the system document.
 
 Write each specification so it stands alone. The agent is given its own document, not the system's, so what it needs to know about its neighbours has to be said in its own sections.
@@ -153,6 +154,7 @@ For each agent:
 - **Memory that only grows.** Each document needs a rule for what gets dropped or summarized.
 - **No budget, or a budget on one dimension only.**
 - **Vague escalation.** "When stuck" is not a condition. "After two failed done checks on the same task" is.
+- **An instruction standing in for data.** A section tells the agent to be careful about a fact, or to admit not having it, when the agent has no means of finding it out. The instruction does not supply the fact and can make the answers worse. Ask where the fact comes from: the handoff or a tool.
 - **Prose the agent cannot act on.** A section that only makes sense to someone who sat in the design conversation needs rewriting until it stands on its own.
 
 For a system, also:
@@ -160,7 +162,12 @@ For a system, also:
 - **A split nobody can justify.** An agent that owns nothing, or two that own the same thing. Propose merging them.
 - **The wrong arrangement.** The documents describe one arrangement and behave like another; [PATTERNS.md](PATTERNS.md) lists the sign for each.
 - **An unchecked handoff.** One agent's output reaches the next as fact with no code in between. Bad data spreads this way.
-- **A checker nobody checks.** Where the check on a handoff is itself a model, ask how its verdicts are sampled and read by a person.
+- **A checker nobody checks.** Where the check on a handoff is itself a model, ask how its verdicts are sampled and read by a person. A checker on the same model as the agent it checks tends to share that agent's blind spots, so its agreement is weak evidence.
+- **Agreement counted as evidence.** A request that finishes when the agents agree, or by a vote among them. Agents on the same model make the same mistakes, and a group of them settles on what all of them already knew. Ask for a test that code can run.
+- **Jobs that cannot both succeed.** Two agents whose jobs pull the same thing in different directions will each undo the other's work. Settle which job stands before either agent is built.
+- **An agent that can reach another.** Tools or a workspace that let one agent change another's files, instructions or process. Ask what keeps it out, in code.
+- **A shared resource with no rate cap.** A queue, an API or a board that several agents may touch as often as they like. Agents that are each behaving sensibly will still flood it.
+- **Copies left to divide the work.** Several copies of one agent running at once, each choosing its own slice of the work, branch name or output path. They will choose the same ones. Code assigns them.
 - **No hop limit**, or one with nothing said about what happens when it is reached.
 - **Budgets that do not add up.** Per-agent budgets with no system limit, or a system limit tracked in more than one place.
 - **No fallback answer.** When the limit runs out mid-request, the system needs something decided in advance to say.
@@ -175,7 +182,7 @@ A departure from a constraint is allowed when the user wants it. State it and it
 
 Only when the agents' code already exists.
 
-For every limit a document states (tools, budget, trigger, hop limit, who may write shared state), find where the code enforces it and list the pairs for the user. Three outcomes are worth reporting:
+For every limit a document states (tools, budget, trigger, hop limit, who may write shared state and how often, where each agent may write), find where the code enforces it and list the pairs for the user. Three outcomes are worth reporting:
 
 - the code enforces what the document says;
 - the code enforces something different, which is a finding to settle one way or the other;
@@ -198,5 +205,6 @@ A specification written for pi-durable-template is built by the `new-pi-durable-
 ## References
 
 - [PATTERNS.md](PATTERNS.md): the four arrangements in detail
-- [Multi-agent systems from scratch](https://kadhar.dev/blog/multi-agent-systems-from-scratch): the source of the arrangements, the decision sequence and the guardrails
+- [Building a Multi-Agent System: 3 Patterns, Explained Simply](https://kadhar.dev/blog/multi-agent-systems-from-scratch): the source of the arrangements, the decision sequence and the guardrails
+- [Patterns and problems in emerging multiagent systems](https://www.anthropic.com/research/multiagent-systems): the source of the limits on shared resources, on one agent's reach into another, and on treating agreement between agents as evidence
 - [pi-durable-template](https://github.com/will-wright-eng/pi-durable-template): the single-agent scaffold a specification can be built on

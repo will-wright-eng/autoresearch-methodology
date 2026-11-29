@@ -1,6 +1,6 @@
 # Arrangements
 
-The four ways this skill arranges agents, simplest first. Each entry says when to choose it, what the documents must state, and how it fails. The arrangements and the guardrails follow [Multi-agent systems from scratch](https://kadhar.dev/blog/multi-agent-systems-from-scratch).
+The four ways this skill arranges agents, simplest first. Each entry says when to choose it, what the documents must state, and how it fails. The arrangements and the guardrails follow [Building a Multi-Agent System: 3 Patterns, Explained Simply](https://kadhar.dev/blog/multi-agent-systems-from-scratch). The limits on shared resources, on one agent's reach into another, and on agreement between agents follow [Patterns and problems in emerging multiagent systems](https://www.anthropic.com/research/multiagent-systems).
 
 Choose the first one that fits. Each step down the list buys flexibility and pays for it in testing: a pipeline can be tested stage by stage, and a blackboard can only really be tested whole.
 
@@ -52,6 +52,7 @@ A lead agent with helpers beneath it. The lead reads the request, decides what h
 - The plan: the form the lead's plan takes, and the check plain code makes on it before any helper starts. At the least: every step names a helper that exists, and the number of steps is under a stated cap.
 - Shared state: none between helpers. What a helper needs, the lead gives it in the handoff.
 - Limits: how many helper calls one request may make, how many may run at once, and one budget for the whole request, held by the code that runs the lead.
+- Copies: when the same kind of work goes to several copies of a helper at once, plain code gives each copy its slice of the work and the names it writes under (branch, path, id). Copies left to choose pick the same ones.
 
 **The lead's specification takes:**
 
@@ -77,18 +78,19 @@ It is the most flexible arrangement, the hardest to test and the easiest to get 
 **The system document must state:**
 
 - Agents: each with the kind of entry it alone adds.
-- Shared state: the board. The kinds of entry, who may write each kind, and what a valid entry looks like. Plain code checks every write and refuses the ones that are not valid or not from the right agent. Whether entries may be changed after writing, and by whom; the safe answer is that they are only ever added.
+- Shared state: the board. The kinds of entry, who may write each kind, and what a valid entry looks like. Plain code checks every write and refuses the ones that are not valid or not from the right agent. Whether entries may be changed after writing, and by whom; the safe answer is that they are only ever added. How often each agent may read and write the board, enforced by the code that owns it.
 - Handoffs: every write to the board is one. There are no others.
-- Stopping: the condition under which a request is finished, as a test on the board that code can run. Since no agent owns the plan, something outside the agents has to own being done.
+- Stopping: the condition under which a request is finished, as a test on the board that code can run. Since no agent owns the plan, something outside the agents has to own being done. Agreement among the agents is not that test: agents on the same model make the same mistakes, and a group of them settles on what all of them already knew.
 - Limits: a cap on rounds or on entries per request, one budget for the request held by the code that owns the board, and the fallback answer when either runs out before the stopping condition holds.
 - Escalation: what a person is shown at the limit. Usually the board itself.
 
 **Each agent's specification takes:**
 
-- Trigger: a change to the board, or a timer on which it reads the board.
+- Trigger: a change to the board, or a timer with a stated interval on which it reads the board.
 - Output: one kind of entry.
 - Non-goals: writing any other kind of entry, and deciding that the request is finished.
 - The idle path matters most here. An agent with nothing useful to add must add nothing; say so in the Job or Escalation section. Agents that always answer are what make a blackboard loop.
+- An agent that holds a fact the board lacks writes it, even when the board already points to an answer. The fact only one agent has is the one a group leaves out.
 - Memory: only what the agent needs that is not on the board. If another agent would want it, it is an entry.
 
 **How it fails.** No one owns the plan, so nothing notices when two agents pass the same question back and forth. The cap on rounds is what ends that, and the escalation at the cap is what makes the ending useful. The sign that the arrangement is more than the job needs is a board on which the entries always arrive in the same order: that is a pipeline.
@@ -97,12 +99,16 @@ It is the most flexible arrangement, the hardest to test and the easiest to get 
 
 A guardrail is plain code outside the agents that enforces a check or a limit. Each of these needs a named place in code, stated in the system document:
 
-- **A check at every handoff.** Without one, bad output from one agent is treated as fact by the next.
+- **A check at every handoff**, on its form, its age and whether it makes sense. Without one, bad output from one agent is treated as fact by the next.
 - **A hop limit.** A cap on how many times one request may pass between agents, and escalation to a person when it is reached.
-- **One budget per request, tracked in one place.** Cost grows with every agent call, and per-agent budgets alone do not bound it.
-- **A fallback answer decided in advance**, for when the budget or the hop limit runs out.
+- **One budget per request, tracked in one place.** Cost grows with every agent call, and per-agent budgets alone do not bound it. Size it on the hardest real requests; a budget that fits the everyday ones runs out on those.
+- **A fallback answer decided in advance**, for when the budget or the hop limit runs out. It is short and safe, not half-finished work.
+- **A rate cap on everything shared.** A queue, an API or a board that several agents use has a limit on how often each may touch it. Agents that are each behaving sensibly will still flood a resource they compete for.
+- **Separate write areas.** No agent can change another agent's files, instructions or process. Agents given conflicting jobs and the same access undo each other's work, and it gets worse from there.
 - **A log of every message between agents**, complete enough to replay a failed request.
-- **A check on the checkers.** Where a check is itself a model, a person reads a sample of its verdicts.
+- **A check on the checkers.** Where a check is itself a model, a person reads a sample of its verdicts. Agreement from a checker on the same model as the agent it checks is weak evidence.
+
+Give an agent the fact, not an instruction about the fact. Telling an agent to admit what it does not know does not replace the missing input and can make its answers worse. What it needs arrives in the handoff or through a tool.
 
 Test the system with real cases. A system that passes on invented requests has shown only that it handles the requests its authors imagined.
 
@@ -110,13 +116,14 @@ Test the system with real cases. A system that passes on invented requests has s
 
 The template builds one always-on agent from one `SPECIFICATION.md`. Nothing in it knows about a system, so a system of template agents is several separate builds, and the joins have to be made from what the template offers:
 
-- **Joined by files.** Agents given the same workspace directory can pass work through it. One agent's `file` output is the path another agent's `file_drop` trigger watches. That is enough for a pipeline, and for a blackboard whose board is a directory.
-- **Limits are per agent.** The template enforces a budget per wake, for each agent on its own. A hop limit, a budget across agents, a check between one agent's output and the next agent's trigger, and a log of handoffs are all outside it.
+- **Joined by files.** Agents given the same workspace directory can pass work through it. One agent's `file` output is the path another agent's `file_drop` trigger watches. That is enough for a pipeline, and for a blackboard whose board is a directory. A shared workspace also lets each agent write over the others' files, and the template does not prevent it, so each specification names the paths that are its own.
+- **Limits are per agent.** The template enforces a budget per wake, for each agent on its own. A hop limit, a budget across agents, a check between one agent's output and the next agent's trigger, a rate cap on anything shared, and a log of handoffs are all outside it.
 - **A lead cannot reach a helper's queue.** Each agent's task queue is in its own state directory, which is outside every other agent's workspace, and the template's guard keeps tools inside the workspace. An orchestrator needs a dispatch tool built for it, or helpers that wake on files the lead writes.
 
 List whatever the system needs that the template does not provide under Limits in the system document, as work to be built, so the gap is visible before the first agent is scaffolded.
 
 ## References
 
-- [Multi-agent systems from scratch](https://kadhar.dev/blog/multi-agent-systems-from-scratch)
+- [Building a Multi-Agent System: 3 Patterns, Explained Simply](https://kadhar.dev/blog/multi-agent-systems-from-scratch)
+- [Patterns and problems in emerging multiagent systems](https://www.anthropic.com/research/multiagent-systems)
 - [pi-durable-template](https://github.com/will-wright-eng/pi-durable-template)
