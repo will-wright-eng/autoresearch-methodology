@@ -105,7 +105,7 @@ Self-contained skills covering the design-doc lifecycle: verify a design before 
 
 Copied verbatim from their source repos — replicating third-party skills (after reading them) reduces prompt-injection risk versus installing from a remote source that can change underneath you.
 
-Each replicated skill is mapped to its upstream path in `scripts/replicated-skills.json`. `bash scripts/check_replicated_skills.sh` diffs every copy against the upstream ref and exits non-zero on drift; the [drift workflow](.github/workflows/replicated-skills-drift.yml) runs the same check on pull requests (commenting the diff on the PR), weekly, and on demand. The lint fixers are excluded from these directories so the copies stay byte-for-byte. To resync a skill, re-copy it from the commit the report links to and review the diff — never hand-edit a copy.
+Each replicated skill is mapped to its upstream path in `scripts/replicated-skills.json`. `bash scripts/check_replicated_skills.sh` diffs every copy against the upstream ref and exits non-zero on drift; the [drift workflow](.github/workflows/replicated-skills-drift.yml) runs the same check on pull requests (commenting the diff on the PR), weekly, and on demand — informational only, it never blocks a PR. The lint fixers are excluded from these directories so the copies stay byte-for-byte. To resync a skill, re-copy it from the commit the report links to and review the diff — never hand-edit a copy.
 
 ### Architecture
 
