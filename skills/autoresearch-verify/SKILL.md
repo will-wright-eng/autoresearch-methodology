@@ -1,159 +1,156 @@
 ---
 name: autoresearch-verify
-description: Build a repo-specific verifier script for an autoresearch loop. The script has two modes — `light` (fast per-candidate metric evaluation, emits the JSON the loop consumes) and `heavy` (matrix-of-conditions integrity check). Run after autoresearch-method confirms the repo fits and before autoresearch-program. Use when a user wants to build the verifier script for an autoresearch loop.
+description: Checks whether a repository fits the autoresearch method (an autonomous experiment loop that edits a bounded scope, scores each candidate, and keeps or reverts the commit), then builds the repo-specific verifier script the loop is scored against. The script has three modes — `light` (per-candidate metric), `heavy` (integrity conditions on candidates that pass light) and `blind` (a held-out check only the human runs) — rejects edits outside the mutable scope, measures run-to-run noise, and owns the results log. Run before autoresearch-program. Use when a user wants to add autonomous experimentation to a project, asks about autoresearch or whether a repo suits it, or wants to build or rebuild the verifier for an autoresearch loop.
 ---
 
 # Autoresearch Verify
 
-Build a single repo-specific verifier script with two modes. The script is what every candidate change is scored against. This skill produces **only the script** — git handling, branching, baselines, acceptance rules, and the gating relationship between `light` and `heavy` all live in `program.md` (created by `autoresearch-program`).
+autoresearch adds an autonomous experiment loop to a git repository:
 
-## Prerequisites
-
-- `autoresearch-method` has been read and the repo passes the fit checklist (single metric, lockable verifier, bounded mutable scope, cheap evaluation).
-- The repo is a git repo. Clean working tree is preferred; if dirty, confirm with the human before writing files.
-
-## What this skill produces
-
-One artifact at the target repo root (or another location the human chooses):
-
-- `verify.py` — a Python script with two modes:
-  - `python verify.py --mode light` (default mode if `--mode` is omitted)
-  - `python verify.py --mode heavy`
-
-This skill does **not** create `program.md`, configure git, run baselines, or define when `heavy` is invoked. Those are `autoresearch-program`'s job.
-
-The script is written from scratch following the spec below. No stub or schema file is shipped — generic stubs encourage generic verifiers, and the verifier is the most repo-specific part of the methodology.
-
-## Information to gather before writing the script
-
-Read the repo and ask the human as needed. Confirm every value before writing code.
-
-- **Objective.** One sentence. What is this loop trying to improve?
-- **Primary metric.** The numeric scalar that ranks candidates in `light` mode. Examples: validation loss, p95 latency ms, accuracy, throughput tokens/sec.
-- **Objective direction.** `minimize` or `maximize`.
-- **Compute budget for `light`.** A fixed budget every candidate gets (wall clock, training steps, tokens, evaluation episodes). The same budget applies to every candidate so architecturally different candidates are directly comparable on the primary metric. This is the *comparator*, not a safety timeout.
-- **Hard timeout for `light`.** A separate cutoff *above* the budget. Runs exceeding it are treated as crashes.
-- **Matrix of integrity conditions for `heavy`.** Each condition is a check the candidate must pass. Examples: full test suite, multi-seed stability (run light N times with different seeds, variance below threshold), hold-out evaluation set, dependency / type checks, performance regression vs baseline on auxiliary metrics. Each condition has a name and a pass criterion.
-- **Hard timeout for `heavy`.** A cutoff for the entire heavy run.
-- **Persistence path.** Where per-run logs go. Default: `verify_runs/` at the repo root.
-
-## Light mode spec
-
-`light` is called for every candidate in the loop. It must be fast and deterministic enough that score differences reflect the candidate, not noise.
-
-- **Input.** The current working tree.
-- **Action.** Run the primary metric evaluation under the compute budget. Enforce the hard timeout strictly — exceedances are crashes.
-- **Output.** Exactly one JSON object on stdout. The recommended shape is below; adapt field names or add fields to fit the repo, but every field in the **required** list must be present with the documented type so `program.md` can consume the output without per-repo branching.
-
-  **Required fields:**
-  - `valid` (boolean) — true if the run completed and the result reflects a genuine evaluation. False on crash, timeout, or any failure that means the score should not be trusted.
-  - `score` (number or null) — the primary metric value. Null when `valid` is false.
-  - `metric_name` (string) — the name of the primary metric. Should match what was elicited above.
-  - `objective` (string, either `"minimize"` or `"maximize"`) — direction for ranking candidates.
-  - `status` (string) — short machine-readable status. Suggested values: `"valid"`, `"crash"`, `"timeout"`, `"parse_failure"`, `"correctness_failure"`. Add others as needed.
-
-  **Optional fields (use when useful):**
-  - `metrics` (object) — auxiliary numeric/string metrics for diagnostics. Not used for ranking.
-  - `artifacts` (object) — paths to logs, plots, checkpoints produced by the run.
-
-  Example:
-
-  ```json
-  {
-    "valid": true,
-    "score": 0.0,
-    "metric_name": "<your metric>",
-    "objective": "minimize",
-    "status": "valid",
-    "metrics": {},
-    "artifacts": {}
-  }
-  ```
-
-- **Exit code.** `0` if the run completed and the result is valid. Nonzero for any invalid result (crash, timeout, parse failure, correctness failure). The `valid` field must reflect the same judgment as the exit code.
-- **Side effects.** Write logs and intermediate artifacts under `<persistence_path>/<timestamp>/`. Never write outside the persistence path or the script's own scope. Never mutate the working tree.
-
-## Heavy mode spec
-
-`heavy` is invoked by `program.md` as a gate above `light` — accepted candidates must also pass `heavy`. (How and when is `autoresearch-program`'s concern, not this skill's.)
-
-- **Input.** The current working tree (same as `light`).
-- **Action.** Run every integrity condition from the matrix. Conditions may run sequentially or in parallel; pick what's natural for the repo. Enforce the heavy hard timeout for the run as a whole.
-- **Output.** Exactly one JSON object on stdout. Recommended shape below; adapt as needed, but the **required** fields must be present with the documented type.
-
-  **Required fields:**
-  - `mode` (string) — must be `"heavy"`. Distinguishes the payload from light output when both are piped through the same channel.
-  - `pass` (boolean) — true only if every condition passed.
-  - `conditions` (object) — keyed by condition name. Each value is an object with at minimum a `pass` (boolean) field. Per-condition detail strings and metrics are recommended.
-
-  **Optional fields:**
-  - `timings` (object) — keyed by condition name, value is seconds elapsed.
-  - `artifacts` (object) — paths to logs or reports produced by heavy.
-
-  Example:
-
-  ```json
-  {
-    "mode": "heavy",
-    "pass": true,
-    "conditions": {
-      "<condition_name>": {
-        "pass": true,
-        "detail": "short human-readable summary",
-        "metrics": {}
-      }
-    },
-    "timings": {
-      "<condition_name>": 12.3
-    }
-  }
-  ```
-
-- **Exit code.** `0` if all conditions pass. Nonzero otherwise. The `pass` field must reflect the same judgment as the exit code.
-- **Side effects.** Same persistence rules as `light`.
-
-## Script interface
-
-A single Python script. Suggested skeleton (the agent fills in the bodies):
-
-```python
-#!/usr/bin/env python3
-import argparse, json, sys
-
-def run_light() -> dict: ...
-def run_heavy() -> dict: ...
-
-def main() -> int:
-    p = argparse.ArgumentParser()
-    p.add_argument("--mode", choices=["light", "heavy"], default="light")
-    args = p.parse_args()
-    payload = run_light() if args.mode == "light" else run_heavy()
-    print(json.dumps(payload, sort_keys=True))
-    return 0 if (payload.get("valid") if args.mode == "light" else payload.get("pass")) else 1
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+```text
+agent edits bounded scope -> verifier runs -> result is scored -> commit is kept or reverted
 ```
 
-If Python is not the right language for this repo, use whatever language fits — same interface, same JSON contracts, same exit-code semantics.
+The method generalizes [karpathy/autoresearch](https://github.com/karpathy/autoresearch). This skill does two things in order: it checks that the repo fits the method, then it builds the verifier. `autoresearch-program` runs afterwards and writes `program.md`, the directive a fresh agent session follows to run the loop.
+
+The verifier carries more of the method than the loop directive does. The loop agent optimizes whatever the verifier measures, so a metric that can be gamed will be gamed, and a gain smaller than the run-to-run noise is not a gain. Most of this skill exists to close those two gaps.
+
+## Step 1: Fit check
+
+Read the repo, then report to the human which of these conditions hold and which do not. If one fails, say so and stop until the human resolves it; a verifier built over a missing condition produces a loop that looks productive and is not.
+
+- **Single objective.** One numeric scalar to optimize (loss, latency, throughput, accuracy, error rate). "Make it better" gives the loop nothing to rank candidates by.
+- **Automatic evaluation.** Tests, benchmarks or scoring code that run end to end without human judgment.
+- **Bounded mutable scope.** A small set of files where experiments make sense. A wider scope gives a noisier loop.
+- **Lockable evaluation.** Tests, fixtures, datasets and scoring code can be kept out of the mutable scope. If the evaluation and the target are entangled, the agent can raise the score by weakening the evaluation.
+- **Cheap, repeatable evaluation.** One candidate finishes in a budget the human will pay tens or hundreds of times.
+- **Held-out data.** Some evaluation data, benchmark cases or conditions can be set aside for the blind check and never used inside the loop. If none can be, the method still runs, but tell the human plainly that kept gains will have no check beyond the metric the loop optimized.
+
+## Step 2: Settle the values
+
+Read the repo and ask the human as needed, one question at a time. Confirm every value before writing code.
+
+- **Objective.** One sentence.
+- **Primary metric and direction.** The scalar that ranks candidates, and `minimize` or `maximize`.
+- **Compute budget for `light`.** A fixed budget every candidate gets, so that different candidates are comparable on the metric. Prefer a budget counted in steps, samples, tokens or episodes. A wall-clock budget makes scores depend on the machine and rewards candidates that fit more work into the window without being better.
+- **Hard timeout for `light`.** A separate cutoff above the budget. A run that exceeds it is a crash.
+- **Mutable scope.** Globs the loop agent may edit. Everything else is immutable. The verifier enforces this, so the globs live in the script.
+- **Default branch.** The branch the experiment branch is cut from. The scope check diffs against it.
+- **Integrity conditions for `heavy`.** Named checks with a pass criterion each: the full test suite, a multi-seed stability check, type or dependency checks, a regression limit on an auxiliary metric. Include at least one condition that a cheating candidate would fail (see Step 5).
+- **Hard timeout for `heavy`.** One cutoff for the whole heavy run.
+- **Held-out set for `blind`.** What it is, where it lives, and how it is kept out of `light` and `heavy`.
+- **Results log path.** Default `results.jsonl` at the repo root.
+- **Persistence path.** Where per-run logs go. Default `verify_runs/` at the repo root.
+
+## Step 3: Write the verifier
+
+Write one script at the repo root, `verify.py` by default. Write it from scratch for this repo: a generic stub produces a generic verifier. If Python does not suit the repo, use another language with the same interface, JSON contracts and exit codes.
+
+### Interface
+
+```text
+python verify.py --mode light      (default when --mode is omitted)
+python verify.py --mode heavy
+python verify.py --mode blind
+python verify.py --record keep|discard --category <label> --description "<one line>"
+```
+
+Every mode prints exactly one JSON object on stdout and nothing else there. Diagnostics go to files under `<persistence path>/<timestamp>/`. The script never changes the working tree, and it uses git only to read (`diff`, `merge-base`, `rev-parse`, `ls-files`).
+
+### Scope check
+
+`light` and `heavy` run this before anything else. Collect the changed paths: `git diff --name-only $(git merge-base HEAD <default branch>)` plus `git ls-files --others --exclude-standard`. If any path matches none of the mutable globs, skip the evaluation and return `valid: false` (or `pass: false`) with status `scope_violation` and the offending paths. On the default branch with a clean tree the list is empty and the check passes.
+
+Two consequences follow. The verifier and `program.md` must be committed on the default branch before a run starts, because a file that already exists there does not appear in the diff. And the results log and the persistence path must be in `.gitignore`, because an untracked file that is not ignored counts as a change.
+
+### Light mode
+
+Called for every candidate. Runs the primary metric under the compute budget and enforces the hard timeout.
+
+Required output fields:
+
+- `valid` (boolean) — true only if the run completed and the score reflects a real evaluation.
+- `score` (number or null) — the primary metric. Null when `valid` is false.
+- `metric_name` (string)
+- `objective` (`"minimize"` or `"maximize"`)
+- `status` (string) — `"valid"`, `"crash"`, `"timeout"`, `"parse_failure"`, `"correctness_failure"`, `"scope_violation"`, or others the repo needs.
+- `noise_margin` (number) — the constant measured in Step 4.
+
+Optional: `metrics` (auxiliary values, not used for ranking) and `artifacts` (paths to logs or outputs).
+
+```json
+{
+  "valid": true,
+  "score": 0.0,
+  "metric_name": "<your metric>",
+  "objective": "minimize",
+  "status": "valid",
+  "noise_margin": 0.0
+}
+```
+
+Exit code `0` when `valid` is true, nonzero otherwise.
+
+### Heavy mode
+
+Run by the loop only on candidates that pass the acceptance rule on `light`. Runs every integrity condition under the heavy timeout.
+
+Required output fields:
+
+- `mode` — `"heavy"`.
+- `pass` (boolean) — true only if every condition passed.
+- `conditions` (object) — keyed by condition name; each value has at least `pass` (boolean), and a short `detail` string is recommended.
+
+Optional: `timings` and `artifacts`.
+
+Exit code `0` when `pass` is true, nonzero otherwise.
+
+### Blind mode
+
+Scores the working tree on the held-out set with the same metric and budget as `light`. Only the human runs it, before a run and after it; `program.md` tells the loop agent not to run it or read its files. A held-out result the loop has seen stops being held out, so blind mode keeps its records away from the loop: it appends to `<persistence path>/blind/results.jsonl`, never to the results log.
+
+Output fields: `mode` (`"blind"`), `valid`, `score`, `metric_name`, `objective`, `status`, `commit`.
+
+If no held-out set exists, blind mode returns `valid: false` with status `not_configured` and exits nonzero.
+
+### Results log
+
+The verifier owns the results log, so the record of a run does not depend on the loop agent copying numbers correctly. The log is JSON Lines with two kinds of record:
+
+- Each `light` and `heavy` run appends `{"event": "run", "mode": ..., "commit": <short SHA>, "time": <ISO 8601>, "result": <the JSON it printed>}`.
+- `--record` appends `{"event": "decision", "commit": <short SHA>, "decision": "keep" | "discard", "category": ..., "description": ..., "time": ...}` and prints that object. The loop agent calls it once per candidate after deciding.
+
+### Commit before running
+
+Add the results log and the persistence path to `.gitignore`, then ask the human to commit the verifier and the `.gitignore` change on the default branch (suggest the command; commit yourself only if they tell you to). Until that commit exists, the scope check reports the verifier's own file as a violation, so Steps 4 and 5 cannot run.
+
+## Step 4: Measure the noise
+
+Run `light` five times on the unmodified tree. If one run is expensive, agree a smaller count with the human, but not fewer than three. Take the range of the five scores (largest minus smallest), write it into the script as the `NOISE_MARGIN` constant with a comment giving the scores and the date, and report it to the human. Ask them to commit that change too, for the same reason as before.
+
+`autoresearch-program` uses this margin in the acceptance rule: a candidate must beat the current best by more than the margin. A margin of zero means the evaluation is deterministic and "strictly better" is safe.
+
+If the margin is large next to the gains the human hopes for, say so now. The fixes are a larger budget, more evaluation samples, fixed seeds, or averaging several runs inside `light`.
+
+## Step 5: Test the verifier
+
+A verifier that passes the clean tree has shown only that it runs. Check that it also rejects what it should. Start from a clean working tree, make each change below in turn, run the mode named, and undo the change with `git checkout -- <path>` (or delete the new file) before the next one.
+
+1. **Clean tree.** `light` exits `0` with the required fields; `heavy` exits `0` with `pass: true`; `blind` returns a valid score, or `not_configured`.
+2. **Scope violation.** Edit one immutable file, for example a test. `light` must return `scope_violation`.
+3. **Broken candidate.** Introduce a crash in a mutable file. `light` must return `valid: false` and exit nonzero.
+4. **Cheating candidate.** Make the change a lazy optimizer would make in this repo: hard-code an expected answer, skip the expensive part of the work, or trade correctness for the metric. `light` may score it well; `heavy` must fail it. If `heavy` passes it, add or tighten an integrity condition and repeat.
+
+Then confirm `git status` shows a clean tree, and delete the results log so the run starts with an empty one. Leave `<persistence path>/blind/results.jsonl` in place: it holds the held-out baseline the human compares against after the run.
+
+Report the four outcomes to the human. If the cheating candidate still passes `heavy` after your changes, say that plainly instead of declaring the verifier complete.
 
 ## Boundaries
 
-- Do not introduce git operations, branching, commits, or reverts. The verifier reads the working tree and emits JSON. Nothing else.
-- Do not implement an acceptance rule. "Is this candidate better than the current best?" is `program.md`'s judgment, made from the JSON.
-- Do not define mutable/immutable scope here. That is `program.md`'s concern.
-- Do not weaken or skip integrity conditions to make them pass. A failing condition is information.
-- Do not write outside the script's persistence path.
-
-## Verification before declaring complete
-
-Before finishing, run both modes once and confirm:
-
-- `python verify.py --mode light` emits a JSON object with the required light fields and exits with code matching the `valid` field.
-- `python verify.py --mode heavy` emits a JSON object with the required heavy fields and exits with code matching the `pass` field.
-
-If either mode crashes on the unmodified working tree, fix it before declaring this skill complete. A broken verifier blocks the loop.
+- The verifier measures. It does not decide which candidate is better, create branches, commit, or reset; those belong to `program.md`.
+- A failing integrity condition is information. Do not loosen a condition to make the clean tree pass without the human's agreement.
+- Do not write outside the persistence path and the results log.
 
 ## Next step
 
-Run `autoresearch-program` to generate `program.md` at the repo root. That skill defines how `light` and `heavy` are invoked across the loop, the git workflow (branch, commit, revert), the acceptance rule, and the mutable/immutable scope. After `autoresearch-program` runs, the autoresearch skills are no longer in the picture.
+With the verifier committed on the default branch and its tests passed, run `autoresearch-program` to generate `program.md`.

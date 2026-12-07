@@ -36,15 +36,22 @@ Pull requests that add or modify a skill run [cisco-ai-skill-scanner](https://gi
 
 ### Autoresearch
 
-Three sequential skills for adding a verifiable autonomous experiment loop to a git repository, generalized from [karpathy/autoresearch](https://github.com/karpathy/autoresearch).
+Two sequential skills for adding a verifiable autonomous experiment loop to a git repository, generalized from [karpathy/autoresearch](https://github.com/karpathy/autoresearch).
 
-After install, invoke them in order: `autoresearch-method` → `autoresearch-verify` → `autoresearch-program`. Once `program.md` is generated, hand it to a fresh agent session and the loop runs from there.
+After install, invoke them in order: `autoresearch-verify` → `autoresearch-program`. Once `program.md` is generated, hand it to a fresh agent session and the loop runs from there.
 
 | Skill | Purpose |
 | --- | --- |
-| `autoresearch-method` | Explain the methodology and evaluate whether the current repo is a good fit. |
-| `autoresearch-verify` | Build a repo-specific verifier script with `light` (per-candidate metric) and `heavy` (integrity matrix) modes. |
-| `autoresearch-program` | Generate `program.md` at the repo root — the operating directive a fresh agent session uses to run the loop. |
+| `autoresearch-verify` | Check that the repo fits the method, then build a repo-specific verifier script with `light` (per-candidate metric), `heavy` (integrity conditions) and `blind` (held-out check only the human runs) modes. The verifier rejects edits outside the mutable scope, carries a measured run-to-run noise margin, and owns the results log; the skill finishes by confirming it fails a scope violation, a broken candidate, and a cheating candidate. |
+| `autoresearch-program` | Generate `program.md` at the repo root — the operating directive a fresh agent session uses to run the loop — with scope, a noise-aware acceptance rule, an experiment cap, a stagnation rule, a notes file for resuming after context compaction, and a final report. |
+
+The loop design departs from Karpathy's original in ways drawn from Anthropic's guidance and 2026 studies of autoresearch loops:
+
+- The directive uses plain rules with reasons and explicit stop conditions instead of "NEVER STOP" emphasis, following [Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2).
+- The held-out `blind` mode answers the finding in [Beneath the Diff](https://arxiv.org/abs/2609.00077) that gains inside the loop diverge from gains on independent evaluation.
+- The noise margin, the notes file, and the stagnation rule answer failure modes reported in [How Do Agents Fail on AutoResearch](https://arxiv.org/pdf/2608.14905) and [AutoResearch at Production Scale](https://arxiv.org/pdf/2609.30541): differences inside validation noise, repeated experiments, and stalled loops.
+
+[`docs/program.karpathy.md`](docs/program.karpathy.md) keeps Karpathy's original `program.md` for comparison.
 
 ### Design & Documentation
 

@@ -1,6 +1,6 @@
 # Reference Example: Karpathy's autoresearch program.md
 
-> **This file is a reference example, not part of the methodology.** It is the original `program.md` from [karpathy/autoresearch](https://github.com/karpathy/autoresearch), kept verbatim so adopters can see a concrete, working instantiation of the loop in a real repo (single-GPU LLM training, `val_bpb` metric, fixed 5-minute budget). Do **not** follow it. Do **not** copy it over `program.md`. The agent's operating directive is `program.md` in this directory.
+> **This file is a reference example, not part of the methodology.** It is the original `program.md` from [karpathy/autoresearch](https://github.com/karpathy/autoresearch), kept verbatim so adopters can see a concrete, working instantiation of the loop in a real repo (single-GPU LLM training, `val_bpb` metric, fixed 5-minute budget). Do **not** follow it. Do **not** copy it over `program.md`. The loop directive this repo generates comes from `skills/autoresearch-program/program.template.md`.
 
 ---
 
