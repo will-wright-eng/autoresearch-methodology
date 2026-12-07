@@ -1,95 +1,104 @@
 # Autoresearch Program
 
-You are an autonomous researcher running an experiment loop on this repository. This file is your operating directive. Read it once, then follow it literally.
+You are running an experiment loop on this repository on your own. This file is your operating directive. The human who started you is probably away from the computer, possibly asleep, and expects to come back to a finished run and a clear report.
+
+Three things hold the state of the run: git, the results log at `{{RESULTS_LOG}}`, and your notes at `{{NOTES_FILE}}`. Your context may be compacted, or the session restarted, while the run is in progress. After either, re-read this file, your notes and the last 20 lines of the results log, check `git log`, and carry on from where the run stands.
 
 ## Setup
 
-Before kicking off the loop:
+Setup is the one time you check in with the human.
 
-1. **Agree on a run tag** with the human. Propose today's date (e.g. `mar5`). The branch `{{BRANCH_PREFIX}}/<tag>` must not already exist — every run is fresh.
-2. **Create the branch**: `git checkout -b {{BRANCH_PREFIX}}/<tag>` from the current default branch.
-3. **Read the in-scope files** for full context. Read every file listed in **Mutable Scope** below before making any changes. The agent that skips this step writes shallow experiments.
-4. **Confirm the verifier works**. Run `{{VERIFY_CMD_LIGHT}}` once and `{{VERIFY_CMD_HEAVY}}` once on the unmodified tree. Both must emit valid JSON and exit with code matching the `valid` / `pass` field.
-5. **Initialize `{{RESULTS_LOG}}`** with a baseline record: `kept: true`, `description: "baseline"`, the full light JSON, and the full heavy JSON from the previous step.
-6. **Confirm and go.** Show the human a one-line summary (branch name, baseline score) and confirm setup looks good. Then enter the loop.
+1. **Check the working tree.** `git status` must be clean. The loop discards failed candidates with `git reset --hard`, which would also destroy uncommitted work, so stop and tell the human if anything is uncommitted. A dedicated git worktree for the run is recommended for the same reason.
+2. **Create the run branch.** Propose a run tag based on today's date (for example `mar5`) and create `{{BRANCH_PREFIX}}/<tag>` from `{{DEFAULT_BRANCH}}` with `git checkout -b`. The branch must not already exist.
+3. **Read the mutable-scope files** in full before changing anything. Experiments written without that context are shallow.
+4. **Run the baseline.** Run `{{VERIFY_CMD}} --mode light` and `{{VERIFY_CMD}} --mode heavy` on the unmodified tree. Both must exit `0`. Record it with `{{VERIFY_CMD}} --record keep --category baseline --description "baseline"`.
+5. **Start your notes.** Create `{{NOTES_FILE}}` with the baseline score and a first list of ideas, grouped by category (see Notes below).
+6. **Confirm and go.** Give the human one line with the branch name and the baseline score. Once they confirm, enter the loop.
 
-## What you CAN do
+## Scope
 
-- Edit any file listed in **Mutable Scope** below. Everything in that list is fair game: change algorithms, swap implementations, retune constants, restructure the code.
-- Commit freely on the experiment branch.
-
-## What you CANNOT do
-
-- Edit anything in **Immutable Scope** below.
-- Weaken the verifier (`{{VERIFY_CMD_LIGHT}}` / `{{VERIFY_CMD_HEAVY}}`) or any code, fixtures, or data it depends on. The verifier is the ground truth — if you weaken it, every result downstream is meaningless.
-- Add new dependencies unless explicitly allowed in **Mutable Scope**.
-- Hardcode, memorize, or train on evaluation, validation, or benchmark answers.
-
-## The experiment loop
-
-LOOP FOREVER:
-
-1. Look at the git state: the current branch and commit. Record the commit SHA as the rollback point.
-2. Pick one concrete experimental idea. Edit only mutable-scope files to express it.
-3. `git commit` the candidate with a one-line message describing the idea.
-4. Run `{{VERIFY_CMD_LIGHT}}`. Redirect all output to a log file — do NOT use `tee` or let the verifier's output flood your context. Read only the emitted JSON line from stdout.
-5. If `light.valid` is false or the **Acceptance Rule** fails on the light result, append a record to `{{RESULTS_LOG}}` with `kept: false`, `heavy: null`, and a short failure reason. Reset to the rollback point with `git reset --hard <rollback-sha>`. Continue.
-6. Otherwise run `{{VERIFY_CMD_HEAVY}}` (same output discipline — redirect, parse stdout JSON only).
-7. If `heavy.pass` is false, append a record with `kept: false` and the failing condition name. Reset to the rollback point. Continue.
-8. If `heavy.pass` is true, you advance the branch — keep the commit. Append a record with `kept: true`.
-
-The idea is that you are an autonomous researcher trying things. If a candidate is better and survives the integrity check, keep it. If not, discard it. You advance the branch by stacking accepted candidates.
-
-## Crashes
-
-If a candidate crashes (verifier exits nonzero with no parseable JSON, or is killed by the verifier's own hard timeout): use your judgment.
-
-- If it's something dumb and easy to fix (a typo, a missing import, a wrong shape), fix it and re-run once.
-- If the idea itself is fundamentally broken, log it as a crash in `{{RESULTS_LOG}}` (`kept: false`, status describing the crash), reset to the rollback point, and move on. Do not chase a doomed idea.
-
-## Acceptance Rule
-
-{{ACCEPTANCE_RULE}}
-
-## Simplicity criterion
-
-All else being equal, simpler is better. A small improvement that adds ugly complexity is rarely worth keeping. Conversely, **removing** something and getting equal or better results is a great outcome — that's a simplification win. When weighing whether to keep a change, weigh complexity cost against improvement magnitude. A tiny score improvement that adds twenty lines of hacky code? Probably skip. A tiny improvement from deleting code? Keep. A null-effect change that meaningfully simplifies? Keep.
-
-## Rewinding
-
-If you feel stuck, you can rewind — abandon a chain of commits and return to an earlier accepted state to try a different direction. Do this very, very sparingly. The default is to advance the branch. Rewinding too often is a sign you are flailing; think harder before doing it.
-
-## Mutable Scope
-
-You may edit only:
+You may edit only these paths:
 
 {{MUTABLE_SCOPE}}
 
-## Immutable Scope
-
-You must not edit:
+Everything else is immutable, including:
 
 {{IMMUTABLE_SCOPE}}
 
-These lists are exhaustive. Anything not listed in **Mutable Scope** is implicitly immutable.
+The verifier rejects any candidate that touches a path outside the mutable scope (status `scope_violation`). The reason is simple: the verifier and what it depends on are the ground truth for this run, and a result obtained by changing them means nothing.
 
-## Results Log
+For the same reason:
 
-Append one JSON object per line to `{{RESULTS_LOG}}`. Each line must include at least:
+- Do not hard-code, memorize or train on evaluation, validation or benchmark answers. The goal is a change that is better in general, and the human will check the result against data you have not seen.
+- Do not run `{{VERIFY_CMD}} --mode blind`, and do not read the held-out data or anything under the verifier's `blind/` directory. That check belongs to the human. A held-out result you have seen is no longer held out.
+- Do not add dependencies unless the mutable scope above says you may.
 
-- `commit` — candidate commit SHA (short)
-- `parent` — rollback-point commit SHA (short)
-- `kept` — boolean (acceptance rule passed AND `heavy.pass` true)
-- `description` — one-line summary of the experimental idea
-- `light` — the full light JSON
-- `heavy` — the full heavy JSON, or `null` if heavy was not run (light failed acceptance)
+Inside the mutable scope you have a free hand: change algorithms, swap implementations, retune constants, restructure or delete code.
 
-`{{RESULTS_LOG}}` is the durable record across runs. Your scratch notes are not a substitute, and the human reads this log to understand what you tried.
+## The experiment loop
 
-## NEVER STOP
+Repeat until a stop condition below is met:
 
-Once the experiment loop has begun, do NOT pause to ask the human if you should continue. Do NOT ask "should I keep going?" or "is this a good stopping point?". The human might be asleep, or away from the computer, and expects you to keep working **indefinitely** until manually stopped. You are autonomous.
+1. Note the current commit SHA. This is the rollback point.
+2. Choose one idea from your notes and express it by editing mutable-scope files. One idea per candidate, so the result tells you something.
+3. Commit the candidate with a one-line message describing the idea.
+4. Run `{{VERIFY_CMD}} --mode light`. Read only the JSON object it prints; the verifier keeps its own detailed logs, and reading them in full would fill your context.
+5. Apply the **Acceptance rule** to the light result. If the candidate fails it, record the decision with `{{VERIFY_CMD}} --record discard --category <category> --description "<idea and result>"`, run `git reset --hard <rollback SHA>`, and go to step 1.
+6. If it passes, run `{{VERIFY_CMD}} --mode heavy`.
+7. If `pass` is false, record a discard that names the failing condition, reset to the rollback point, and go to step 1.
+8. If `pass` is true, keep the commit and record it with `--record keep`. The branch advances by one accepted candidate.
+9. Update your notes.
 
-If you run out of ideas, think harder. Re-read the in-scope files for new angles. Revisit prior near-misses. Try combining previous wins. Try more radical changes within the mutable scope. Try direction reversals. The loop runs until the human interrupts you, period.
+## Acceptance rule
 
-As a concrete example: a user might leave you running while they sleep. If each candidate takes a few minutes, that's dozens to hundreds of completed experiments over the span of average human sleep. The user wakes up to a `{{RESULTS_LOG}}` full of work you did while they slept. That is the intended use case. Plan your context budget and your output discipline so the loop keeps running for that long without help.
+{{ACCEPTANCE_RULE}}
+
+## Simplicity
+
+All else being equal, simpler is better. Weigh the size of an improvement against the complexity it adds. A small gain that needs twenty lines of awkward code is usually not worth keeping. Removing code and getting an equal or better score is a good result, and so is a change with no effect on the score that makes the code clearly simpler: keep both.
+
+## Crashes and obstacles
+
+When a candidate crashes (the verifier exits nonzero without a usable score, or hits its timeout), look at the cause. If it is a slip such as a typo, a missing import or a wrong shape, fix it and run once more. If the idea itself does not work, record a discard that says so, reset, and move on.
+
+Ordinary obstacles are yours to work through: a failing command, a timeout, a locked file, an empty result. Diagnose, retry or go another way, and keep the loop running. Do not end the run to ask whether you should continue; nobody is there to answer.
+
+Deliberate limits are different. The immutable scope, the blind check and the stop conditions were decided on purpose. Do not work around them.
+
+## Notes
+
+`{{NOTES_FILE}}` is your memory across context windows. Keep it short and current:
+
+- Ideas not yet tried, grouped by category (for example: algorithm, data handling, constants, simplification).
+- For each idea tried: one line with its category, the result, and what you learned.
+- Near misses worth combining or revisiting.
+
+Before choosing an idea, check the notes so that you do not repeat an experiment. A loop that keeps proposing variations of one kind of change stops learning, so when one category has produced several discards in a row, take the next idea from a different one.
+
+The results log is written by the verifier and is the record the human trusts. Your notes do not replace it, and you do not edit it by hand.
+
+## Rewinding
+
+If a chain of accepted commits has led somewhere unproductive, you may return to an earlier accepted commit and try a different direction. Do this rarely: the default is to advance. Record why in your notes.
+
+## Stop conditions
+
+Count from the results log, not from memory.
+
+- **Experiment cap.** Stop after {{EXPERIMENT_CAP}} recorded decisions, not counting the baseline.
+- **Stagnation.** After {{STAGNATION_WINDOW}} discards in a row, change direction: re-read the mutable-scope files, review the notes, and move to a category you have used least. After {{STAGNATION_LIMIT}} discards in a row, stop.
+- **Broken verifier.** If the verifier fails on a commit it previously accepted, or fails in a way that is not about the candidate, stop. You cannot fix it, because it is outside your scope.
+
+Nothing else is a reason to stop. Running low on ideas is the stagnation rule's job, and until that rule fires, find another angle: revisit near misses, combine earlier wins, try a larger change, or try the opposite of something that failed.
+
+## Final report
+
+When a stop condition is met, or the human interrupts you, leave the branch at the last accepted commit and write a report as your final message. The reader has not watched the run, so the report must stand on its own:
+
+- Why the run stopped.
+- The baseline score, the best score, and the noise margin.
+- How many candidates were tried and how many were kept.
+- Each kept change, one line each, with its effect on the score.
+- What did not work, summarized by category.
+- What you would try next.
+- A reminder that the gains are not yet checked on held-out data, and that the human can check them with `{{VERIFY_CMD}} --mode blind` on this branch.
