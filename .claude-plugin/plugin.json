@@ -11,6 +11,7 @@
     "./skills/blog-antipatterns",
     "./skills/threads-audit",
     "./skills/state-machine-audit",
+    "./skills/assess-test-suite",
     "./skills/agent-specification",
     "./skills/new-pi-durable-agent",
     "./skills/improve-codebase-architecture",

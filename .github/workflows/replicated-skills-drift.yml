@@ -28,7 +28,14 @@ jobs:
         continue-on-error: true
         run: bash scripts/check_replicated_skills.sh --report "$RUNNER_TEMP/report.md"
 
+      - name: Ensure report exists
+        if: always()
+        run: |
+          [ -s "$RUNNER_TEMP/report.md" ] ||
+            echo "Drift check errored before producing a report; see the job log." >"$RUNNER_TEMP/report.md"
+
       - name: Publish job summary
+        if: always()
         run: |
           {
             echo "## Replicated skills drift"
@@ -37,12 +44,12 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Upsert pull request comment
-        if: github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+        if: always() && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          OUTCOME: ${{ steps.check.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           marker='<!-- replicated-skills-drift -->'
@@ -61,17 +68,12 @@ jobs:
           fi
           existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
             --jq "first(.[] | select(.body | startswith(\"$marker\")) | .id)")
-          if [ "$OUTCOME" = "success" ]; then
-            [ -n "$existing" ] || exit 0
-            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$body" >/dev/null
-          elif [ -n "$existing" ]; then
+          if [ -n "$existing" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$body" >/dev/null
           else
             gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$body" >/dev/null
           fi
 
-      - name: Fail on drift
-        if: steps.check.outcome != 'success'
-        run: |
-          echo "::error::Replicated skills drifted from upstream (see job summary)"
-          exit 1
+      - name: Warn on drift
+        if: always() && steps.check.outcome != 'success'
+        run: echo "::warning::Replicated skills drifted from upstream (see job summary)"

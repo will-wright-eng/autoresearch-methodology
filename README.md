@@ -1,5 +1,11 @@
 # will-wright-eng skills
 
+Agent skills have become a key component in constructing context for workflows and agent-driven development. My approach has been to take inspiration from others in the developer community -- copying, reworking, and creating net new skills from articles I find inspiring!
+
+> Nothing is original. Steal from anywhere that resonates with inspiration or fuels your imagination. Devour old films, new films, music, books, paintings, photographs, poems, dreams, random conversations, architecture, bridges, street signs, trees, clouds, bodies of water, light and shadows. Select only things to steal from that speak directly to your soul. If you do this, your work (and theft) will be authentic. Authenticity is invaluable; originality is non-existent. And don’t bother concealing your thievery - celebrate it if you feel like it. In any case, always remember what Jean-Luc Godard said: “It’s not where you take things from - it’s where you take them to."
+>
+> - Jim Jarmusch
+
 Browse this collection on [skills.sh](https://www.skills.sh/will-wright-eng/skills), including per-skill security audits.
 
 ## Install
@@ -78,8 +84,11 @@ Self-contained skills covering the design-doc lifecycle: verify a design before 
 | --- | --- |
 | `threads-audit` | Audit whether a repo's recent changes match what was asked of the coding agents — collects the intents from the prompts in captured [Atuin](https://github.com/atuinsh/atuin) threads, across every agent and worktree of the project, and judges each against the net git diff of the same window (last 14 days, since the last tag, or a named base): met, partly met, not met, or contradicted, plus the user's own changes no intent accounts for. Read-only. |
 | `state-machine-audit` | Find a subsystem's explicit and implicit state machines, classify each with evidence, and document states, invariants, and `states × events` transition tables in one living document — retries, duplicate delivery, and races are columns in the table. Proves which invalid states the code can actually reach (cited code path or failing test; the rest goes in an Unverified list), groups findings by root cause, ranks them by impact, then fixes them with regression tests while keeping the document current. |
+| `assess-test-suite` | Assess a test suite against the verification practice in [How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/). Classifies every test on two axes — scope (unit, integration, E2E) by what actually runs, and oracle (interaction, example, snapshot, property, differential) by where the expected answer comes from — plus health tags (flaky, slow, cannot-fail, not agent-runnable). Maps user-facing features to E2E coverage, proposes a ranked refactor toward E2E, property and differential tests, and closes with a short note on the refactor's CI/CD runtime impact. Writes the assessment only on confirmation; never edits tests. |
 
 `threads-audit` requires the [`atuin`](https://github.com/atuinsh/atuin) CLI with thread capture on (`atuin threads enable`), plus `git` and `jq`.
+
+`assess-test-suite` takes its value ranking from that article, which describes the Claude Code team's own practice rather than an industry standard; the skill's reports say so. It reads CI history (rerun rate, job durations) with an authenticated [`gh`](https://cli.github.com) CLI on GitHub Actions repos; without one, those numbers are estimated and labeled as such.
 
 `state-machine-audit` expands a prompt shared by Trevin Chow (@trevin), itself building on Steve Ruiz's (@steveruizok) "find all of the implicit state machines in my app":
 
@@ -103,7 +112,7 @@ Self-contained skills covering the design-doc lifecycle: verify a design before 
 
 Copied verbatim from their source repos — replicating third-party skills (after reading them) reduces prompt-injection risk versus installing from a remote source that can change underneath you.
 
-Each replicated skill is mapped to its upstream path in `scripts/replicated-skills.json`. `bash scripts/check_replicated_skills.sh` diffs every copy against the upstream ref and exits non-zero on drift; the [drift workflow](.github/workflows/replicated-skills-drift.yml) runs the same check on pull requests (commenting the diff on the PR), weekly, and on demand. The lint fixers are excluded from these directories so the copies stay byte-for-byte. To resync a skill, re-copy it from the commit the report links to and review the diff — never hand-edit a copy.
+Each replicated skill is mapped to its upstream path in `scripts/replicated-skills.json`. `bash scripts/check_replicated_skills.sh` diffs every copy against the upstream ref and exits non-zero on drift; the [drift workflow](.github/workflows/replicated-skills-drift.yml) runs the same check on pull requests (commenting the diff on the PR), weekly, and on demand — informational only, it never blocks a PR. The lint fixers are excluded from these directories so the copies stay byte-for-byte. To resync a skill, re-copy it from the commit the report links to and review the diff — never hand-edit a copy.
 
 ### Architecture
 
